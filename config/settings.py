@@ -1,5 +1,5 @@
 """
-Django settings for the SpotterAI Fuel Route Optimizer backend.
+Django settings for the Fuel Route Optimizer backend.
 """
 
 import os
@@ -137,7 +137,7 @@ REST_FRAMEWORK = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "SpotterAI Fuel Route Optimizer API",
+    "TITLE": "Fuel Route Optimizer API",
     "DESCRIPTION": (
         "Production-grade Django REST API that computes optimal US driving routes, "
         "cost-minimized refueling stops (500-mile max range, 10 MPG), total fuel cost, "
@@ -160,7 +160,7 @@ FUEL_ROUTER = {
         "NOMINATIM_BASE_URL", "https://nominatim.openstreetmap.org/search"
     ),
     "GEOCODER_USER_AGENT": os.getenv(
-        "GEOCODER_USER_AGENT", "SpotterAI-FuelRouteOptimizer/1.0"
+        "GEOCODER_USER_AGENT", "FuelRouteOptimizer/1.0"
     ),
     "REQUEST_TIMEOUT_SECONDS": float(os.getenv("REQUEST_TIMEOUT_SECONDS", "10")),
     "FUEL_CSV_PATH": BASE_DIR / "fuel-prices-for-be-assessment.csv",

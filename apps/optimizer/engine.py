@@ -34,6 +34,7 @@ class OptimizationResult:
     weighted_avg_price_per_gallon: float
     corridor_avg_price_per_gallon: float
     estimated_savings_usd: float
+    estimated_detour_miles: float = 0.0
 
 
 def optimize_fuel_stops(
@@ -218,10 +219,13 @@ def optimize_fuel_stops(
     gallons_on_route = sum(s.gallons_purchased for s in planned_stops)
     on_route_cost = sum(s.cost_usd for s in planned_stops)
 
-    # Net fuel drawn from initial tank (e.g., 50 gal on a full-tank start)
+    # Price starting tank fuel using origin-region stations (first 150 mi) when available
+    origin_stations = [s for s in deduped if s.milepost_miles <= 150.0]
     starting_gal_used = max(0.0, total_gallons_consumed - gallons_on_route)
     starting_price_ref = (
-        planned_stops[0].station.retail_price if planned_stops else corridor_avg_price
+        sum(s.retail_price for s in origin_stations) / len(origin_stations)
+        if origin_stations
+        else (planned_stops[0].station.retail_price if planned_stops else corridor_avg_price)
     )
     starting_cost = starting_gal_used * starting_price_ref
     total_cost = on_route_cost + starting_cost
@@ -229,6 +233,7 @@ def optimize_fuel_stops(
     weighted_avg = total_cost / total_gallons_consumed if total_gallons_consumed > 0 else 0.0
     baseline_cost = total_gallons_consumed * corridor_avg_price
     savings = max(0.0, baseline_cost - total_cost)
+    detour_miles = sum(2.0 * s.station.distance_from_route_miles for s in planned_stops)
 
     return OptimizationResult(
         total_distance_miles=round(total_distance_miles, 2),
@@ -245,6 +250,7 @@ def optimize_fuel_stops(
         weighted_avg_price_per_gallon=round(weighted_avg, 4),
         corridor_avg_price_per_gallon=round(corridor_avg_price, 4),
         estimated_savings_usd=round(savings, 2),
+        estimated_detour_miles=round(detour_miles, 2),
     )
 
 

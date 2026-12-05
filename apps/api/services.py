@@ -248,6 +248,7 @@ def plan_optimal_fuel_route(
             "weighted_avg_price_per_gallon": optimization.weighted_avg_price_per_gallon,
             "corridor_avg_price_per_gallon": optimization.corridor_avg_price_per_gallon,
             "estimated_savings_usd": optimization.estimated_savings_usd,
+            "estimated_detour_miles": optimization.estimated_detour_miles,
         },
         "fuel_stops": [
             {

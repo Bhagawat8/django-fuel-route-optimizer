@@ -1,4 +1,4 @@
-# SpotterAI Fuel Route Optimizer — Engineering Report & Documentation
+# Fuel Route Optimizer — Engineering Report & Documentation
 
 A production-grade **Django 6.1 + Django REST Framework** backend service that computes optimal US driving routes, selects cost-minimized refueling stops along the route for a vehicle with a **500-mile maximum range** and **10 MPG** fuel economy (`50`-gallon tank), calculates total trip fuel spend, and returns both standards-compliant **GeoJSON** and an interactive **Leaflet** map preview.
 
@@ -112,9 +112,10 @@ Given sorted stations along `[0, D]` with `max_range = 500` miles and `mpg = 10`
    - Otherwise, station `i` is the cheapest in the next `500`-mile window: **fill to full (`500` miles)** and proceed to the cheapest reachable station ahead.
 4. **Transparent Cost Accounting**:
    - `on_route_fuel_cost_usd`: Exact sum of `gallons_purchased × retail_price` across all en-route stops.
-   - `starting_tank_cost_usd`: Net starting-tank fuel consumed (`total_gallons_consumed - gallons_purchased_on_route`).
+   - `starting_tank_cost_usd`: Net starting-tank fuel consumed (`total_gallons_consumed - gallons_purchased_on_route`), priced using origin-region stations (first `150` miles) when available.
    - `total_fuel_cost_usd`: `on_route_fuel_cost_usd + starting_tank_cost_usd` across all `total_distance_miles / 10` gallons consumed.
    - `estimated_savings_usd`: Difference between paying `corridor_avg_price_per_gallon` for the trip vs. the optimized plan.
+   - `estimated_detour_miles`: Informational off-route round-trip excursion (`sum(2 × distance_from_route_miles)`) across selected stops.
 
 ---
 
@@ -192,6 +193,7 @@ Codes: `validation_error` (`400`), `location_resolution_error` (`400`), `non_us_
 
 ```text
 Backend_django/
+├── .github/workflows/ci.yml        # Automated CI checks (Django check, OpenAPI, Ruff, Pytest)
 ├── config/                         # Django project settings, URLs, WSGI/ASGI
 ├── apps/
 │   ├── stations/                   # Models, CSV ingestion, offline geocode builder, NumPy cache
@@ -207,8 +209,11 @@ Backend_django/
 │   └── route_preview.html          # Django-served interactive Leaflet map view
 ├── tests/                          # Unit & API integration test suite (pytest)
 ├── postman/
-│   └── SpotterAI_Fuel_Route_Optimizer.postman_collection.json
+│   └── Fuel_Route_Optimizer.postman_collection.json
 ├── fuel-prices-for-be-assessment.csv
+├── Dockerfile
+├── .dockerignore
+├── requirements.txt
 ├── requirement.txt
 ├── pyproject.toml
 └── .env.example
@@ -223,8 +228,8 @@ Backend_django/
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 2. Install dependencies
-pip install -r requirement.txt
+# 2. Install dependencies (requirements.txt and requirement.txt stay synced)
+pip install -r requirements.txt
 
 # 3. Configure environment (optional; sensible defaults work out of the box)
 copy .env.example .env
@@ -242,6 +247,13 @@ python manage.py runserver
 
 > **Note**: `data/city_state_geocodes.json` is included in the repository so `load_fuel_stations` runs completely offline in `< 1 second`. To regenerate it from GeoNames + Photon, run `python manage.py build_geocode_cache`.
 
+### Docker Quick Start
+
+```powershell
+docker build -t fuel-route-optimizer .
+docker run --rm -p 8000:8000 fuel-route-optimizer
+```
+
 ---
 
 ## 10. Testing, Linting & Loom/Postman Demo Guide
@@ -249,13 +261,15 @@ python manage.py runserver
 ### Automated Tests & Linter
 
 ```powershell
-pytest          # Runs 17 unit & integration tests (optimizer math, ETL, routing, caching, API)
+python manage.py check
+python manage.py spectacular --validate --fail-on-warn --file schema.yml
 ruff check .    # Verifies lint & import formatting
+pytest          # Runs 18 unit & integration tests (optimizer math, ETL, routing, caching, API)
 ```
 
 ### Postman & Loom Demo Workflow (≤ 5 Minutes)
 
-1. Import [postman/SpotterAI_Fuel_Route_Optimizer.postman_collection.json](postman/SpotterAI_Fuel_Route_Optimizer.postman_collection.json) into Postman.
+1. Import [postman/Fuel_Route_Optimizer.postman_collection.json](postman/Fuel_Route_Optimizer.postman_collection.json) into Postman.
 2. Run **1. Health Check** (`GET /api/v1/health/`) to show `6,738` stations ready.
 3. Run **2. Optimize Route (`Austin, TX -> Chicago, IL`)**:
    - Inspect `route_summary`, `fuel_stops`, and `meta.external_api_calls` (`1` cold, `0` cached).

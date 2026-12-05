@@ -2,14 +2,27 @@
 
 from __future__ import annotations
 
-from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.stations.models import FuelStation
 
 
-@extend_schema_field(OpenApiTypes.STR)
+@extend_schema_field(
+    {
+        "oneOf": [
+            {"type": "string", "example": "Austin, TX"},
+            {
+                "type": "object",
+                "required": ["lat", "lng"],
+                "properties": {
+                    "lat": {"type": "number", "format": "double", "example": 30.2672},
+                    "lng": {"type": "number", "format": "double", "example": -97.7431},
+                },
+            },
+        ]
+    }
+)
 class LocationInputField(serializers.Field):
     """Accepts either a location string ('Austin, TX' / '30.2672,-97.7431') or {lat, lng} dict."""
 
@@ -105,6 +118,7 @@ class RouteSummarySerializer(serializers.Serializer):
     weighted_avg_price_per_gallon = serializers.FloatField()
     corridor_avg_price_per_gallon = serializers.FloatField()
     estimated_savings_usd = serializers.FloatField()
+    estimated_detour_miles = serializers.FloatField()
 
 
 class PlannedFuelStopSerializer(serializers.Serializer):
@@ -126,6 +140,22 @@ class PlannedFuelStopSerializer(serializers.Serializer):
     geocode_source = serializers.CharField()
 
 
+class GeoJSONGeometrySerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=["Point", "LineString"])
+    coordinates = serializers.ListField(child=serializers.JSONField())
+
+
+class GeoJSONFeatureSerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=["Feature"])
+    geometry = GeoJSONGeometrySerializer()
+    properties = serializers.DictField(child=serializers.JSONField())
+
+
+class GeoJSONFeatureCollectionSerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=["FeatureCollection"])
+    features = GeoJSONFeatureSerializer(many=True)
+
+
 class RouteMetaSerializer(serializers.Serializer):
     routing_provider = serializers.CharField()
     route_cache_hit = serializers.BooleanField()
@@ -142,15 +172,27 @@ class RouteOptimizeResponseSerializer(serializers.Serializer):
     route_summary = RouteSummarySerializer()
     fuel_stops = PlannedFuelStopSerializer(many=True)
     map_preview_url = serializers.URLField()
-    map_geojson = serializers.DictField()
+    map_geojson = GeoJSONFeatureCollectionSerializer()
     meta = RouteMetaSerializer()
+
+
+class VehicleDefaultsSerializer(serializers.Serializer):
+    max_range_miles = serializers.FloatField()
+    mpg = serializers.FloatField()
+
+
+class DatasetStatsSerializer(serializers.Serializer):
+    total_unique_stations = serializers.IntegerField()
+    geocoded_stations = serializers.IntegerField()
+    us_stations = serializers.IntegerField()
+    us_places_index = serializers.IntegerField()
 
 
 class HealthCheckResponseSerializer(serializers.Serializer):
     status = serializers.CharField()
     routing_provider = serializers.CharField()
-    vehicle_defaults = serializers.DictField()
-    dataset = serializers.DictField()
+    vehicle_defaults = VehicleDefaultsSerializer()
+    dataset = DatasetStatsSerializer()
 
 
 class FuelStationSerializer(serializers.ModelSerializer):

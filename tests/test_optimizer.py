@@ -89,3 +89,18 @@ def test_same_milepost_stations_pick_cheapest():
     res = optimize_fuel_stops(700.0, stations, max_range_miles=500.0, mpg=10.0)
     assert len(res.fuel_stops) == 1
     assert res.fuel_stops[0].station.opis_id == 2
+
+
+def test_origin_tank_pricing_and_detour_miles_reporting():
+    # Origin station at mile 50 ($4.00) sets starting tank price (~$4.00/gal = $200 for 50 gal),
+    # while stop #1 at mile 400 ($2.50) buys 20 gal ($50) and is 1.0 mi off-route (2.0 mi detour).
+    stations = [
+        _station(1, 50.0, 4.00),
+        _station(2, 400.0, 2.50),
+    ]
+    res = optimize_fuel_stops(700.0, stations, max_range_miles=500.0, mpg=10.0)
+    assert [s.station.opis_id for s in res.fuel_stops] == [2]
+    assert res.starting_tank_cost_usd == pytest.approx(200.0, abs=0.05)
+    assert res.on_route_fuel_cost_usd == pytest.approx(50.0, abs=0.05)
+    assert res.total_fuel_cost_usd == pytest.approx(250.0, abs=0.05)
+    assert res.estimated_detour_miles == pytest.approx(2.0, abs=0.01)
