@@ -143,3 +143,32 @@ def test_route_optimize_endpoint_with_mocked_routing():
     preview_resp = client.get(reverse("route-preview", kwargs={"route_id": body["route_id"]}))
     assert preview_resp.status_code == 200
     assert b"leaflet" in preview_resp.content.lower()
+
+    # Second identical call hits final-plan cache with 0 external API calls
+    with patch("apps.api.services.get_cached_route") as mock_route_fn:
+        cached_resp = client.post(
+            reverse("route-optimize"),
+            {"start": "Austin, TX", "finish": "Chicago, IL"},
+            format="json",
+        )
+    assert cached_resp.status_code == 200
+    mock_route_fn.assert_not_called()
+    cached_body = cached_resp.json()
+    assert cached_body["meta"]["route_cache_hit"] is True
+    assert cached_body["meta"]["external_api_calls"] == 0
+    assert cached_body["route_summary"] == body["route_summary"]
+
+
+@pytest.mark.django_db
+def test_missing_start_or_finish_returns_400():
+    client = APIClient()
+
+    empty_post = client.post(reverse("route-optimize"), {}, format="json")
+    assert empty_post.status_code == 400
+    assert empty_post.json()["error"]["code"] == "validation_error"
+
+    empty_get = client.get(reverse("route-optimize"))
+    assert empty_get.status_code == 400
+
+    partial_post = client.post(reverse("route-optimize"), {"start": "Austin, TX"}, format="json")
+    assert partial_post.status_code == 400

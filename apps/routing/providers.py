@@ -6,9 +6,11 @@ import logging
 from dataclasses import dataclass
 from typing import Protocol
 
+import polyline as polyline_codec
 import requests
 from django.conf import settings
 from django.core.cache import cache
+from requests.adapters import HTTPAdapter
 
 from apps.api.exceptions import RoutingProviderError
 from apps.routing.geocoder import LocationPoint
@@ -16,6 +18,20 @@ from apps.routing.geocoder import LocationPoint
 logger = logging.getLogger(__name__)
 
 METERS_PER_MILE = 1609.344
+
+_HTTP_SESSION: requests.Session | None = None
+
+
+def _get_http_session() -> requests.Session:
+    """Return a shared HTTP session with TCP/TLS keep-alive pooling."""
+    global _HTTP_SESSION
+    if _HTTP_SESSION is None:
+        session = requests.Session()
+        adapter = HTTPAdapter(pool_connections=10, pool_maxsize=20)
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+        _HTTP_SESSION = session
+    return _HTTP_SESSION
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,11 +64,11 @@ class OSRMProvider:
             f"{finish.longitude:.6f},{finish.latitude:.6f}"
         )
         try:
-            resp = requests.get(
+            resp = _get_http_session().get(
                 url,
                 params={
                     "overview": "full",
-                    "geometries": "geojson",
+                    "geometries": "polyline",
                     "steps": "false",
                 },
                 timeout=settings.FUEL_ROUTER["REQUEST_TIMEOUT_SECONDS"],
@@ -73,8 +89,12 @@ class OSRMProvider:
             )
 
         best = routes[0]
-        raw_coords = best["geometry"]["coordinates"]
-        coords = [(float(c[0]), float(c[1])) for c in raw_coords]
+        raw_geom = best["geometry"]
+        if isinstance(raw_geom, str):
+            # polyline.decode returns (lat, lng); convert to GeoJSON order (lng, lat)
+            coords = [(lng, lat) for lat, lng in polyline_codec.decode(raw_geom)]
+        else:
+            coords = [(float(c[0]), float(c[1])) for c in raw_geom["coordinates"]]
         distance_miles = float(best["distance"]) / METERS_PER_MILE
         duration_minutes = float(best["duration"]) / 60.0
 
@@ -100,7 +120,7 @@ class OpenRouteServiceProvider:
                 "OpenRouteService selected but ORS_API_KEY is not configured."
             )
         try:
-            resp = requests.post(
+            resp = _get_http_session().post(
                 "https://api.openrouteservice.org/v2/directions/driving-car/geojson",
                 json={
                     "coordinates": [

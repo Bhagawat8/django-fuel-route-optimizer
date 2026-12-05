@@ -59,13 +59,26 @@ class RouteOptimizeView(APIView):
         request=RouteOptimizeRequestSerializer,
         examples=[
             OpenApiExample(
-                "Austin TX to Chicago IL",
+                "Austin, TX to Chicago, IL",
                 value={"start": "Austin, TX", "finish": "Chicago, IL"},
                 request_only=True,
             ),
             OpenApiExample(
-                "New York NY to Los Angeles CA",
+                "New York, NY to Los Angeles, CA (Cross-Country)",
                 value={"start": "New York, NY", "finish": "Los Angeles, CA"},
+                request_only=True,
+            ),
+            OpenApiExample(
+                "Dallas, TX to Houston, TX (Short <= 500 mi)",
+                value={"start": "Dallas, TX", "finish": "Houston, TX"},
+                request_only=True,
+            ),
+            OpenApiExample(
+                "Coordinates (Miami, FL to Atlanta, GA)",
+                value={
+                    "start": {"lat": 25.7617, "lng": -80.1918},
+                    "finish": {"lat": 33.7490, "lng": -84.3880},
+                },
                 request_only=True,
             ),
         ],
@@ -79,8 +92,30 @@ class RouteOptimizeView(APIView):
         summary="Optimize route and fuel stops (GET)",
         tags=["Routing"],
         parameters=[
-            OpenApiParameter(name="start", type=str, required=True, description="US start city/coords"),
-            OpenApiParameter(name="finish", type=str, required=True, description="US finish city/coords"),
+            OpenApiParameter(
+                name="start",
+                type=str,
+                required=True,
+                description="Start location within the USA",
+                examples=[
+                    OpenApiExample("Austin, TX", value="Austin, TX"),
+                    OpenApiExample("New York, NY", value="New York, NY"),
+                    OpenApiExample("Dallas, TX", value="Dallas, TX"),
+                    OpenApiExample("Seattle, WA", value="Seattle, WA"),
+                ],
+            ),
+            OpenApiParameter(
+                name="finish",
+                type=str,
+                required=True,
+                description="Finish location within the USA",
+                examples=[
+                    OpenApiExample("Chicago, IL", value="Chicago, IL"),
+                    OpenApiExample("Los Angeles, CA", value="Los Angeles, CA"),
+                    OpenApiExample("Houston, TX", value="Houston, TX"),
+                    OpenApiExample("Denver, CO", value="Denver, CO"),
+                ],
+            ),
             OpenApiParameter(name="max_range_miles", type=float, required=False),
             OpenApiParameter(name="mpg", type=float, required=False),
             OpenApiParameter(name="corridor_radius_miles", type=float, required=False),
@@ -114,9 +149,26 @@ class FuelStationListView(generics.ListAPIView):
         summary="List fuel stations",
         tags=["Stations"],
         parameters=[
-            OpenApiParameter(name="state", type=str, required=False),
+            OpenApiParameter(
+                name="state",
+                type=str,
+                required=False,
+                description="2-letter state/province code",
+                examples=[
+                    OpenApiExample("Texas", value="TX"),
+                    OpenApiExample("Oklahoma", value="OK"),
+                    OpenApiExample("California", value="CA"),
+                    OpenApiExample("Illinois", value="IL"),
+                ],
+            ),
             OpenApiParameter(name="city", type=str, required=False),
-            OpenApiParameter(name="country", type=str, required=False),
+            OpenApiParameter(
+                name="country",
+                type=str,
+                required=False,
+                enum=["US", "CA"],
+                description="Country code filter",
+            ),
             OpenApiParameter(name="search", type=str, required=False),
         ],
     )

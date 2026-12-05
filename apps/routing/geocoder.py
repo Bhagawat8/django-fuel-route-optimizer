@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 import requests
 from django.conf import settings
 from django.core.cache import cache
+from requests.adapters import HTTPAdapter
 
 from apps.api.exceptions import LocationResolutionError, NonUSLocationError
 from apps.stations.geocoding_utils import (
@@ -22,6 +23,19 @@ from apps.stations.geocoding_utils import (
 from apps.stations.models import USPlace
 
 logger = logging.getLogger(__name__)
+
+_GEO_SESSION: requests.Session | None = None
+
+
+def _get_geo_session() -> requests.Session:
+    global _GEO_SESSION
+    if _GEO_SESSION is None:
+        session = requests.Session()
+        adapter = HTTPAdapter(pool_connections=4, pool_maxsize=8)
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+        _GEO_SESSION = session
+    return _GEO_SESSION
 
 _COORD_STRING_RE = re.compile(
     r"^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$"
@@ -180,7 +194,7 @@ def _geocode_external_us(query: str) -> LocationPoint:
 
     # Try Nominatim with strict countrycodes=us first
     try:
-        resp = requests.get(
+        resp = _get_geo_session().get(
             settings.FUEL_ROUTER["NOMINATIM_BASE_URL"],
             params={"q": query, "format": "jsonv2", "limit": 1, "countrycodes": "us"},
             headers=headers,
@@ -213,7 +227,7 @@ def _geocode_external_us(query: str) -> LocationPoint:
     # Fallback to Photon only if Nominatim errored/rate-limited
     if nominatim_failed:
         try:
-            resp = requests.get(
+            resp = _get_geo_session().get(
                 settings.FUEL_ROUTER["GEOCODER_BASE_URL"],
                 params={"q": f"{query}, USA", "limit": 3},
                 headers=headers,

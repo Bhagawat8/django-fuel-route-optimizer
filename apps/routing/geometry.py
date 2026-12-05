@@ -71,6 +71,62 @@ def compute_cumulative_miles(coords_lng_lat: list[tuple[float, float]]) -> np.nd
     return cum
 
 
+def simplify_polyline(
+    coords_lng_lat: list[tuple[float, float]],
+    *,
+    tolerance_deg: float = 0.0015,
+    max_points: int = 600,
+) -> list[tuple[float, float]]:
+    """
+    Iterative Ramer-Douglas-Peucker simplification for crisp, lightweight GeoJSON maps.
+    Preserves exact start/finish endpoints and major highway curves without recursion limits.
+    """
+    n = len(coords_lng_lat)
+    if n <= 2 or n <= max_points:
+        return [(round(c[0], 5), round(c[1], 5)) for c in coords_lng_lat]
+
+    pts = np.asarray(coords_lng_lat, dtype=np.float64)
+    keep = np.zeros(n, dtype=bool)
+    keep[0] = True
+    keep[-1] = True
+
+    def _run_rdp(tol: float) -> np.ndarray:
+        mask = keep.copy()
+        stack: list[tuple[int, int]] = [(0, n - 1)]
+        tol_sq = tol * tol
+        while stack:
+            lo, hi = stack.pop()
+            if hi - lo <= 1:
+                continue
+            start_pt = pts[lo]
+            end_pt = pts[hi]
+            seg = end_pt - start_pt
+            seg_len_sq = float(seg[0] * seg[0] + seg[1] * seg[1])
+            sub = pts[lo + 1 : hi] - start_pt
+            if seg_len_sq <= 1e-18:
+                dist_sq = sub[:, 0] ** 2 + sub[:, 1] ** 2
+            else:
+                cross = sub[:, 0] * seg[1] - sub[:, 1] * seg[0]
+                dist_sq = (cross * cross) / seg_len_sq
+            rel_idx = int(np.argmax(dist_sq))
+            if float(dist_sq[rel_idx]) > tol_sq:
+                mid = lo + 1 + rel_idx
+                mask[mid] = True
+                stack.append((lo, mid))
+                stack.append((mid, hi))
+        return mask
+
+    tol = tolerance_deg
+    mask = _run_rdp(tol)
+    # If a very winding coast-to-coast route still exceeds max_points, gently widen tolerance
+    while int(mask.sum()) > max_points and tol < 0.02:
+        tol *= 1.6
+        mask = _run_rdp(tol)
+
+    simplified = pts[mask]
+    return [(round(float(p[0]), 5), round(float(p[1]), 5)) for p in simplified]
+
+
 def project_stations_onto_route(
     coords_lng_lat: list[tuple[float, float]],
     cum_miles: np.ndarray,

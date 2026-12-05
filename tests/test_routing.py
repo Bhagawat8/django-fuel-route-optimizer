@@ -1,9 +1,17 @@
+from unittest.mock import MagicMock, patch
+
 import numpy as np
+import polyline as polyline_codec
 import pytest
 
 from apps.api.exceptions import NonUSLocationError
-from apps.routing.geocoder import is_in_us_bounds, resolve_us_location
-from apps.routing.geometry import compute_cumulative_miles, project_stations_onto_route
+from apps.routing.geocoder import LocationPoint, is_in_us_bounds, resolve_us_location
+from apps.routing.geometry import (
+    compute_cumulative_miles,
+    project_stations_onto_route,
+    simplify_polyline,
+)
+from apps.routing.providers import OSRMProvider
 from apps.stations.models import USPlace
 from apps.stations.services import StationArrays
 
@@ -101,3 +109,35 @@ def test_corridor_projection_ranks_stations_by_milepost():
     corridor = project_stations_onto_route(coords, cum, stations, max_corridor_miles=15.0)
     assert [s.opis_id for s in corridor] == [101, 102]
     assert corridor[0].milepost_miles < corridor[1].milepost_miles
+
+
+def test_simplify_polyline_reduces_dense_points_and_keeps_endpoints():
+    dense = [(-120.0 + i * 0.001, 35.0 + (i % 3) * 0.0001) for i in range(5000)]
+    simplified = simplify_polyline(dense, tolerance_deg=0.0015, max_points=600)
+    assert len(simplified) <= 600
+    assert simplified[0] == (round(dense[0][0], 5), round(dense[0][1], 5))
+    assert simplified[-1] == (round(dense[-1][0], 5), round(dense[-1][1], 5))
+
+
+def test_osrm_provider_decodes_encoded_polyline_in_lng_lat_order():
+    encoded = polyline_codec.encode([(30.2672, -97.7431), (41.8781, -87.6298)])
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {
+        "code": "Ok",
+        "routes": [{"geometry": encoded, "distance": 160934.4, "duration": 7200.0}],
+    }
+    mock_resp.raise_for_status.return_value = None
+
+    mock_session = MagicMock()
+    mock_session.get.return_value = mock_resp
+
+    with patch("apps.routing.providers._get_http_session", return_value=mock_session):
+        res = OSRMProvider().fetch_route(
+            LocationPoint("Austin, TX", 30.2672, -97.7431, "test"),
+            LocationPoint("Chicago, IL", 41.8781, -87.6298, "test"),
+        )
+
+    assert res.distance_miles == 100.0
+    assert res.duration_minutes == 120.0
+    assert res.coordinates_lng_lat[0] == pytest.approx((-97.7431, 30.2672), abs=1e-4)
+    assert res.coordinates_lng_lat[-1] == pytest.approx((-87.6298, 41.8781), abs=1e-4)

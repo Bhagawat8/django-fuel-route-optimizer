@@ -28,7 +28,7 @@ A production-grade **Django 6.1 + Django REST Framework** backend service that c
 | 500-mile max range & 10 MPG | Modeled in `apps/optimizer/engine.py` (`50`-gallon tank) using an exact variable-fill lookahead algorithm. |
 | Total money spent on fuel | Reports `on_route_fuel_cost_usd`, `starting_tank_cost_usd`, `total_fuel_cost_usd` (across all `distance / 10` gallons consumed), and `estimated_savings_usd`. |
 | Attached fuel price CSV | All `8,151` rows ingested into `6,738` unique stations and `8,151` preserved price quotes; pre-geocoded offline (`98.81%` exact city-level). |
-| Latest stable Django & fast response | Built on **Django 6.1.4** + **DRF 3.18.3**; cached routes respond in `~110 ms` (`0` external calls), coast-to-coast uncached in `~1.9 s`. |
+| Latest stable Django & fast response | Built on **Django 6.1.4** + **DRF 3.18.3**; cached routes respond in **`1.9–2.6 ms`** (`0` external calls), coast-to-coast uncached in `~1.44 s`. |
 | Minimal routing API calls (`1` ideal, `2–3` max) | **1 OSRM call** per uncached route (`0` for station geocoding, `0` for standard US city resolution, `0` on cache hit). |
 
 ---
@@ -54,8 +54,9 @@ flowchart LR
 
 - **Zero Live Station Geocoding**: Fuel stations never trigger geocoding calls at request time; all coordinates are pre-resolved offline and stored in SQLite/PostgreSQL.
 - **Pure Domain Isolation**: The fuel optimization math (`apps/optimizer/engine.py`) has zero dependency on Django ORM or HTTP, enabling deterministic unit tests and sub-millisecond execution.
-- **Adapter Pattern for Routing**: `RoutingProvider` protocol defaults to zero-key **OSRM** (`router.project-osrm.org`) and supports **OpenRouteService** via `ROUTING_PROVIDER=ors` + `ORS_API_KEY`.
-- **In-Memory Columnar Spatial Snapshot**: Station latitudes, longitudes, prices, and metadata are cached once in contiguous `NumPy` arrays (`< 1 MB` RAM) via `apps/stations/services.py` so corridor filtering never hits the database per request.
+- **Adapter Pattern for Routing**: `RoutingProvider` protocol defaults to zero-key **OSRM** (`router.project-osrm.org`, fetching compressed `polyline` geometry over a persistent HTTP keep-alive pool) and supports **OpenRouteService** via `ROUTING_PROVIDER=ors` + `ORS_API_KEY`.
+- **In-Memory Columnar Spatial Snapshot & Startup Warm-Up**: Station latitudes, longitudes, prices, and metadata are pre-warmed at server startup into contiguous `NumPy` arrays (`< 1 MB` RAM) via `apps/stations/services.py` so corridor filtering never hits the database per request.
+- **Compact Map Payloads & GZip Compression**: Full-resolution OSRM vertices are used for milepost/corridor accuracy, then simplified via iterative Ramer–Douglas–Peucker (`apps/routing/geometry.py`) before building `map_geojson` (cutting cross-country payloads from `~900 KB` to `~25 KB`), served with Django `GZipMiddleware`.
 
 ---
 
@@ -121,13 +122,14 @@ Given sorted stations along `[0, D]` with `max_range = 500` miles and `mpg = 10`
 
 Measured locally against `manage.py runserver` + live OSRM public API + all `6,738` ingested stations:
 
-| Test Scenario | HTTP | Distance (mi) | Stops | Total Cost | Est. Savings | External Calls | Server Processing |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `Austin, TX → Chicago, IL` (Cold) | `200` | `1,159.85` | `5` | `$325.75` | `$41.45` | `1` | `1,673 ms` |
-| `Austin, TX → Chicago, IL` (Cached) | `200` | `1,159.85` | `5` | `$325.75` | `$41.45` | `0` | `111 ms` |
-| `New York, NY → Los Angeles, CA` | `200` | `2,793.90` | `16` | `$846.30` | `$112.24` | `1` | `1,903 ms` |
-| `Dallas, TX → Houston, TX` (`≤500` mi) | `200` | `239.97` | `0` | `$71.62` | `$0.00` | `1` | `1,146 ms` |
-| `London, UK → Austin, TX` (Non-US) | `400` | — | — | — | — | `0` | `< 5 ms` |
+| Test Scenario | HTTP | Distance (mi) | Stops | Total Cost | Est. Savings | External Calls | JSON Size | Server Processing |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `Austin, TX → Chicago, IL` (Cold) | `200` | `1,159.85` | `5` | `$325.75` | `$41.35` | `1` | `14.5 KB` | `1,735 ms` |
+| `Austin, TX → Chicago, IL` (Cached) | `200` | `1,159.85` | `5` | `$325.75` | `$41.35` | `0` | `14.5 KB` | `1.88 ms` |
+| `New York, NY → Los Angeles, CA` (Cold) | `200` | `2,793.90` | `16` | `$846.28` | `$112.43` | `1` | `25.2 KB` | `1,442 ms` |
+| `New York, NY → Los Angeles, CA` (Cached) | `200` | `2,793.90` | `16` | `$846.28` | `$112.43` | `0` | `25.2 KB` | `2.57 ms` |
+| `Dallas, TX → Houston, TX` (`≤500` mi) | `200` | `239.97` | `0` | `$71.62` | `$0.00` | `1` | `3.6 KB` | `324 ms` |
+| `London, UK → Austin, TX` (Non-US) | `400` | — | — | — | — | `0` | `< 1 KB` | `< 5 ms` |
 
 ---
 
@@ -247,7 +249,7 @@ python manage.py runserver
 ### Automated Tests & Linter
 
 ```powershell
-pytest          # Runs 11 unit & integration tests (optimizer math, ETL, routing, API)
+pytest          # Runs 14 unit & integration tests (optimizer math, ETL, routing, caching, API)
 ruff check .    # Verifies lint & import formatting
 ```
 

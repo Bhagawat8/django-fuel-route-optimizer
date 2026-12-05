@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import logging
 import time
@@ -12,7 +13,11 @@ from django.core.cache import cache
 from apps.api.exceptions import UnreachableRouteError
 from apps.optimizer.engine import OptimizationResult, optimize_fuel_stops
 from apps.routing.geocoder import LocationPoint, resolve_us_location
-from apps.routing.geometry import compute_cumulative_miles, project_stations_onto_route
+from apps.routing.geometry import (
+    compute_cumulative_miles,
+    project_stations_onto_route,
+    simplify_polyline,
+)
 from apps.routing.providers import RouteResult, get_cached_route
 from apps.stations.services import get_station_arrays
 
@@ -24,14 +29,21 @@ def build_route_geojson(
     finish: LocationPoint,
     route: RouteResult,
     optimization: OptimizationResult,
+    *,
+    simplify: bool = True,
 ) -> dict:
     """Build a standards-compliant GeoJSON FeatureCollection for route + fuel stops."""
+    line_coords = (
+        simplify_polyline(route.coordinates_lng_lat)
+        if simplify
+        else [(round(lng, 5), round(lat, 5)) for lng, lat in route.coordinates_lng_lat]
+    )
     features: list[dict] = [
         {
             "type": "Feature",
             "geometry": {
                 "type": "LineString",
-                "coordinates": [[lng, lat] for lng, lat in route.coordinates_lng_lat],
+                "coordinates": [[lng, lat] for lng, lat in line_coords],
             },
             "properties": {
                 "feature_type": "route",
@@ -129,6 +141,27 @@ def plan_optimal_fuel_route(
 
     start_point, start_geo_calls = resolve_us_location(start_input)
     finish_point, finish_geo_calls = resolve_us_location(finish_input)
+
+    plan_key_raw = (
+        f"{cfg['ROUTING_PROVIDER']}:{start_point.latitude:.4f},{start_point.longitude:.4f}->"
+        f"{finish_point.latitude:.4f},{finish_point.longitude:.4f}:"
+        f"{eff_max_range}:{eff_mpg}:{eff_radius}:{initial_fuel_miles}"
+    )
+    plan_cache_key = "plan:" + hashlib.sha256(plan_key_raw.encode("utf-8")).hexdigest()[:24]
+    cached_plan = cache.get(plan_cache_key)
+    if cached_plan is not None:
+        payload = copy.deepcopy(cached_plan)
+        preview_path = f"/api/v1/routes/preview/{payload['route_id']}/"
+        payload["map_preview_url"] = (
+            f"{preview_base_url.rstrip('/')}{preview_path}"
+            if preview_base_url
+            else preview_path
+        )
+        payload["meta"]["route_cache_hit"] = True
+        payload["meta"]["external_api_calls"] = start_geo_calls + finish_geo_calls
+        payload["meta"]["processing_time_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        cache.set(f"preview:{payload['route_id']}", payload)
+        return payload
 
     route = get_cached_route(start_point, finish_point)
     cum_miles = compute_cumulative_miles(route.coordinates_lng_lat)
@@ -249,6 +282,7 @@ def plan_optimal_fuel_route(
         },
     }
 
+    cache.set(plan_cache_key, response_payload)
     cache.set(f"preview:{route_id}", response_payload)
     logger.info(
         "Planned route %s -> %s: %.1f mi, %d stops, $%.2f total, %d ext calls, %.1f ms",

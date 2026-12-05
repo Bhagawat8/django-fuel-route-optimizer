@@ -37,10 +37,16 @@ class LocationInputField(serializers.Field):
 
 class RouteOptimizeRequestSerializer(serializers.Serializer):
     start = LocationInputField(
-        help_text="Start location within the USA (e.g. 'Austin, TX', 'New York, NY', or {'lat': 30.2672, 'lng': -97.7431})."
+        help_text=(
+            "Required start location within the USA "
+            "(e.g. 'Austin, TX', 'New York, NY', or {'lat': 30.2672, 'lng': -97.7431})."
+        ),
     )
     finish = LocationInputField(
-        help_text="Finish location within the USA (e.g. 'Chicago, IL' or {'lat': 41.8781, 'lng': -87.6298})."
+        help_text=(
+            "Required finish location within the USA "
+            "(e.g. 'Chicago, IL', 'Los Angeles, CA', or {'lat': 41.8781, 'lng': -87.6298})."
+        ),
     )
     max_range_miles = serializers.FloatField(
         required=False,
