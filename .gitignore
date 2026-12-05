@@ -20,8 +20,11 @@ media/
 .coverage
 htmlcov/
 
-# IDE & OS
+# IDE, Postman Local Workspace & OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+postman/.postman/
+postman/postman/
+postman/SpotterAI Fuel Route Optimizer (Django)/

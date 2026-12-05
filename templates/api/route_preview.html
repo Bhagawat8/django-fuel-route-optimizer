@@ -95,9 +95,10 @@
     </ul>
   </div>
 
+  {{ payload|json_script:"route-data" }}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
-    const data = {{ payload_json|safe }};
+    const data = JSON.parse(document.getElementById("route-data").textContent);
     const map = L.map("map", { preferCanvas: true });
 
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {

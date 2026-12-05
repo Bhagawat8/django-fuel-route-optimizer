@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Q
@@ -210,6 +208,5 @@ def route_preview_view(request, route_id: str):
         {
             "route_id": route_id,
             "payload": payload,
-            "payload_json": json.dumps(payload),
         },
     )
