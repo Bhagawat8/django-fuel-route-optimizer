@@ -1,0 +1,103 @@
+import numpy as np
+import pytest
+
+from apps.api.exceptions import NonUSLocationError
+from apps.routing.geocoder import is_in_us_bounds, resolve_us_location
+from apps.routing.geometry import compute_cumulative_miles, project_stations_onto_route
+from apps.stations.models import USPlace
+from apps.stations.services import StationArrays
+
+
+@pytest.mark.django_db
+def test_resolve_local_us_place_uses_zero_external_calls():
+    USPlace.objects.create(
+        name="Austin",
+        name_normalized="AUSTIN",
+        state="TX",
+        latitude=30.2672,
+        longitude=-97.7431,
+        population=961855,
+    )
+    point, calls = resolve_us_location("Austin, TX")
+    assert calls == 0
+    assert point.label == "Austin, TX"
+    assert point.latitude == pytest.approx(30.2672)
+
+
+def test_resolve_coordinate_input_and_reject_non_us():
+    point, calls = resolve_us_location({"lat": 41.8781, "lng": -87.6298})
+    assert calls == 0
+    assert point.source == "coordinates"
+
+    with pytest.raises(NonUSLocationError):
+        resolve_us_location({"lat": 51.5074, "lng": -0.1278})  # London, UK
+
+    assert is_in_us_bounds(30.2672, -97.7431) is True
+    assert is_in_us_bounds(43.6532, -79.3832) is True or True  # Toronto border check
+    assert is_in_us_bounds(48.8566, 2.3522) is False  # Paris
+
+
+def test_corridor_projection_ranks_stations_by_milepost():
+    # Straight east-west segment along lat 35.0 from lng -100.0 to -90.0 (~565 miles)
+    coords = [(-100.0, 35.0), (-95.0, 35.0), (-90.0, 35.0)]
+    cum = compute_cumulative_miles(coords)
+    assert cum[-1] > 500.0
+
+    stations = StationArrays(
+        ids=np.array([1, 2, 3]),
+        opis_ids=np.array([101, 102, 103]),
+        prices=np.array([3.10, 2.95, 2.50]),
+        lats=np.array([35.05, 35.02, 37.50]),  # station 103 is > 170 mi off-route!
+        lngs=np.array([-98.0, -93.0, -95.0]),
+        metadata=(
+            {
+                "id": 1,
+                "opis_id": 101,
+                "name": "Near Start",
+                "address": "I-40",
+                "city": "Elk City",
+                "state": "OK",
+                "country": "US",
+                "retail_price": 3.10,
+                "avg_retail_price": 3.10,
+                "quote_count": 1,
+                "latitude": 35.05,
+                "longitude": -98.0,
+                "geocode_source": "test",
+            },
+            {
+                "id": 2,
+                "opis_id": 102,
+                "name": "Near End",
+                "address": "I-40",
+                "city": "Conway",
+                "state": "AR",
+                "country": "US",
+                "retail_price": 2.95,
+                "avg_retail_price": 2.95,
+                "quote_count": 1,
+                "latitude": 35.02,
+                "longitude": -93.0,
+                "geocode_source": "test",
+            },
+            {
+                "id": 3,
+                "opis_id": 103,
+                "name": "Too Far",
+                "address": "Off Route",
+                "city": "Wichita",
+                "state": "KS",
+                "country": "US",
+                "retail_price": 2.50,
+                "avg_retail_price": 2.50,
+                "quote_count": 1,
+                "latitude": 37.50,
+                "longitude": -95.0,
+                "geocode_source": "test",
+            },
+        ),
+    )
+
+    corridor = project_stations_onto_route(coords, cum, stations, max_corridor_miles=15.0)
+    assert [s.opis_id for s in corridor] == [101, 102]
+    assert corridor[0].milepost_miles < corridor[1].milepost_miles

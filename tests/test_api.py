@@ -1,0 +1,145 @@
+from unittest.mock import patch
+
+import pytest
+from django.core.cache import cache
+from django.urls import reverse
+from rest_framework.test import APIClient
+
+from apps.routing.providers import RouteResult
+from apps.stations.models import FuelStation, USPlace
+from apps.stations.services import invalidate_station_cache
+
+
+@pytest.fixture(autouse=True)
+def _clear_caches():
+    cache.clear()
+    invalidate_station_cache()
+    yield
+    cache.clear()
+    invalidate_station_cache()
+
+
+@pytest.mark.django_db
+def test_health_and_stations_endpoints():
+    FuelStation.objects.create(
+        opis_id=7,
+        name="WOODSHED OF BIG CABIN",
+        address="I-44, EXIT 283",
+        city="Big Cabin",
+        state="OK",
+        country="US",
+        retail_price="3.0073",
+        avg_retail_price="3.0073",
+        max_retail_price="3.0073",
+        latitude=36.544,
+        longitude=-95.222,
+        geocode_source="test",
+    )
+    client = APIClient()
+
+    health = client.get(reverse("health-check"))
+    assert health.status_code == 200
+    assert health.json()["dataset"]["total_unique_stations"] == 1
+
+    stations = client.get(reverse("station-list"), {"state": "OK"})
+    assert stations.status_code == 200
+    assert stations.json()["count"] == 1
+
+
+@pytest.mark.django_db
+def test_route_optimize_endpoint_with_mocked_routing():
+    USPlace.objects.create(
+        name="Austin",
+        name_normalized="AUSTIN",
+        state="TX",
+        latitude=30.2672,
+        longitude=-97.7431,
+        population=961855,
+    )
+    USPlace.objects.create(
+        name="Chicago",
+        name_normalized="CHICAGO",
+        state="IL",
+        latitude=41.8781,
+        longitude=-87.6298,
+        population=2746388,
+    )
+    # Seed 3 stations along the straight-line corridor between Austin (-97.74, 30.27) and Chicago (-87.63, 41.88)
+    FuelStation.objects.create(
+        opis_id=10,
+        name="Dallas Stop",
+        address="I-35",
+        city="Dallas",
+        state="TX",
+        country="US",
+        retail_price="3.1000",
+        avg_retail_price="3.1000",
+        max_retail_price="3.1000",
+        latitude=33.5,
+        longitude=-94.9,
+        geocode_source="test",
+    )
+    FuelStation.objects.create(
+        opis_id=20,
+        name="Missouri Cheap Stop",
+        address="I-44",
+        city="Springfield",
+        state="MO",
+        country="US",
+        retail_price="2.7500",
+        avg_retail_price="2.7500",
+        max_retail_price="2.7500",
+        latitude=36.9,
+        longitude=-91.9,
+        geocode_source="test",
+    )
+    FuelStation.objects.create(
+        opis_id=30,
+        name="Illinois Stop",
+        address="I-55",
+        city="Bloomington",
+        state="IL",
+        country="US",
+        retail_price="3.4500",
+        avg_retail_price="3.4500",
+        max_retail_price="3.4500",
+        latitude=39.8,
+        longitude=-89.4,
+        geocode_source="test",
+    )
+
+    mock_route = RouteResult(
+        distance_miles=1120.0,
+        duration_minutes=980.0,
+        coordinates_lng_lat=[
+            (-97.7431, 30.2672),
+            (-94.9, 33.5),
+            (-91.9, 36.9),
+            (-89.4, 39.8),
+            (-87.6298, 41.8781),
+        ],
+        provider_name="osrm",
+        cache_hit=False,
+        external_calls=1,
+    )
+
+    client = APIClient()
+    with patch("apps.api.services.get_cached_route", return_value=mock_route):
+        resp = client.post(
+            reverse("route-optimize"),
+            {"start": "Austin, TX", "finish": "Chicago, IL"},
+            format="json",
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["route_summary"]["total_distance_miles"] == 1120.0
+    assert body["route_summary"]["total_fuel_stops"] >= 1
+    assert body["meta"]["external_api_calls"] == 1
+    assert body["map_geojson"]["type"] == "FeatureCollection"
+    assert len(body["map_geojson"]["features"]) >= 4
+
+    # Verify interactive HTML preview works
+    preview_resp = client.get(reverse("route-preview", kwargs={"route_id": body["route_id"]}))
+    assert preview_resp.status_code == 200
+    assert b"leaflet" in preview_resp.content.lower()

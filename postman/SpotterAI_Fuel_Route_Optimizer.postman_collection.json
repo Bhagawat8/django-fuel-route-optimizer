@@ -1,0 +1,143 @@
+{
+  "info": {
+    "name": "SpotterAI Fuel Route Optimizer (Django)",
+    "description": "Industry-grade Django REST API for cost-optimal US fuel route planning (500-mile range, 10 MPG). Includes built-in Postman Visualizer to render the interactive route map inside Postman.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/health/",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "health", ""]
+        }
+      }
+    },
+    {
+      "name": "2. Optimize Route (Austin, TX -> Chicago, IL)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "const jsonData = pm.response.json();",
+              "pm.test('Uses <= 3 external API calls', function () {",
+              "    pm.expect(jsonData.meta.external_api_calls).to.be.at.most(3);",
+              "});",
+              "const template = `",
+              "<!DOCTYPE html>",
+              "<html><head>",
+              "<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\"/>",
+              "<style>body{margin:0;font-family:sans-serif}#map{height:440px;width:100%}.bar{padding:10px 14px;background:#0f172a;color:#fff;font-size:13px;display:flex;gap:18px;flex-wrap:wrap}</style>",
+              "</head><body>",
+              "<div class=\"bar\">",
+              "  <span><b>Route:</b> {{start.label}} &rarr; {{finish.label}}</span>",
+              "  <span><b>Distance:</b> {{route_summary.total_distance_miles}} mi</span>",
+              "  <span><b>Stops:</b> {{route_summary.total_fuel_stops}}</span>",
+              "  <span><b>Total Fuel Cost:</b> $\\{{route_summary.total_fuel_cost_usd}}</span>",
+              "  <span><b>Ext Calls:</b> {{meta.external_api_calls}}</span>",
+              "</div>",
+              "<div id=\"map\"></div>",
+              "<script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\"></script>",
+              "<script>",
+              "pm.getData(function(err, value) {",
+              "  const map = L.map('map');",
+              "  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);",
+              "  const layer = L.geoJSON(value.map_geojson, {",
+              "    style: f => f.geometry.type === 'LineString' ? {color:'#2563eb',weight:4} : undefined,",
+              "    pointToLayer: (f, latlng) => {",
+              "      const t = f.properties.feature_type;",
+              "      const c = t === 'start' ? '#16a34a' : t === 'finish' ? '#dc2626' : '#f59e0b';",
+              "      return L.circleMarker(latlng, {radius:8,fillColor:c,color:'#fff',weight:2,fillOpacity:0.95});",
+              "    },",
+              "    onEachFeature: (f, l) => {",
+              "      const p = f.properties;",
+              "      if (p.feature_type === 'fuel_stop') {",
+              "        l.bindPopup('<b>#' + p.stop_number + ' ' + p.name + '</b><br>' + p.city + ', ' + p.state + '<br>$' + p.retail_price_usd.toFixed(3) + '/gal x ' + p.gallons_purchased + ' gal = $' + p.cost_usd.toFixed(2));",
+              "      } else if (p.label) { l.bindPopup(p.label); }",
+              "    }",
+              "  }).addTo(map);",
+              "  map.fitBounds(layer.getBounds(), {padding:[25,25]});",
+              "});",
+              "</script></body></html>`;",
+              "pm.visualizer.set(template, jsonData);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Austin, TX\",\n  \"finish\": \"Chicago, IL\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/routes/optimize/",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "routes", "optimize", ""]
+        }
+      }
+    },
+    {
+      "name": "3. Optimize Coast-to-Coast (New York, NY -> Los Angeles, CA)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"New York, NY\",\n  \"finish\": \"Los Angeles, CA\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/routes/optimize/",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "routes", "optimize", ""]
+        }
+      }
+    },
+    {
+      "name": "4. Optimize Short Route <= 500 mi (Dallas, TX -> Houston, TX)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/routes/optimize/?start=Dallas, TX&finish=Houston, TX",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "routes", "optimize", ""],
+          "query": [
+            {"key": "start", "value": "Dallas, TX"},
+            {"key": "finish", "value": "Houston, TX"}
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Browse Ingested Stations (Filter by State)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/stations/?state=OK",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "stations", ""],
+          "query": [{"key": "state", "value": "OK"}]
+        }
+      }
+    }
+  ]
+}

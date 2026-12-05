@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Route Map: {{ payload.start.label }} → {{ payload.finish.label }}</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; }
+    #map { width: 100vw; height: 100vh; }
+    .summary-card {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      z-index: 1000;
+      width: 340px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18);
+      padding: 16px;
+      border: 1px solid #e2e8f0;
+    }
+    .summary-card h1 { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+    .subtitle { font-size: 12px; color: #475569; margin-bottom: 12px; }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .stat-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .stat-label { font-size: 11px; color: #64748b; }
+    .stat-value { font-size: 15px; font-weight: 700; color: #0f172a; }
+    .stop-list { list-style: none; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+    .stop-item {
+      font-size: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .stop-title { font-weight: 600; color: #1e293b; }
+    .stop-meta { color: #475569; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="summary-card">
+    <h1>{{ payload.start.label }} &rarr; {{ payload.finish.label }}</h1>
+    <div class="subtitle">
+      Optimal Fuel Plan ({{ payload.route_summary.vehicle_max_range_miles|floatformat:0 }} mi range &middot;
+      {{ payload.route_summary.vehicle_mpg|floatformat:0 }} MPG)
+    </div>
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-label">Distance</div>
+        <div class="stat-value">{{ payload.route_summary.total_distance_miles }} mi</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Total Fuel Cost</div>
+        <div class="stat-value">${{ payload.route_summary.total_fuel_cost_usd }}</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Fuel Stops</div>
+        <div class="stat-value">{{ payload.route_summary.total_fuel_stops }}</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Est. Savings</div>
+        <div class="stat-value">${{ payload.route_summary.estimated_savings_usd }}</div>
+      </div>
+    </div>
+    <ul class="stop-list">
+      {% for stop in payload.fuel_stops %}
+      <li class="stop-item">
+        <div class="stop-title">#{{ stop.stop_number }} {{ stop.name }}</div>
+        <div class="stop-meta">
+          {{ stop.city }}, {{ stop.state }} &middot; Mile {{ stop.milepost_miles|floatformat:0 }}<br />
+          ${{ stop.retail_price_usd|floatformat:3 }}/gal &times; {{ stop.gallons_purchased }} gal = <strong>${{ stop.cost_usd }}</strong>
+        </div>
+      </li>
+      {% empty %}
+      <li class="stop-item">No en-route refueling required (within 500-mile starting tank range).</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    const data = {{ payload_json|safe }};
+    const map = L.map("map");
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    const routeLayer = L.geoJSON(data.map_geojson, {
+      style: (feature) => {
+        if (feature.geometry.type === "LineString") {
+          return { color: "#2563eb", weight: 5, opacity: 0.85 };
+        }
+      },
+      pointToLayer: (feature, latlng) => {
+        const p = feature.properties;
+        const color =
+          p.feature_type === "start" ? "#16a34a" :
+          p.feature_type === "finish" ? "#dc2626" : "#f59e0b";
+        return L.circleMarker(latlng, {
+          radius: p.feature_type === "fuel_stop" ? 8 : 9,
+          fillColor: color,
+          color: "#ffffff",
+          weight: 2,
+          opacity: 1,
+          fillOpacity: 0.95
+        });
+      },
+      onEachFeature: (feature, layer) => {
+        const p = feature.properties;
+        if (p.feature_type === "start") {
+          layer.bindPopup(`<strong>Start:</strong> ${p.label}`);
+        } else if (p.feature_type === "finish") {
+          layer.bindPopup(`<strong>Finish:</strong> ${p.label}`);
+        } else if (p.feature_type === "fuel_stop") {
+          layer.bindPopup(
+            `<strong>Stop #${p.stop_number}: ${p.name}</strong><br/>` +
+            `${p.address}<br/>${p.city}, ${p.state}<br/>` +
+            `Milepost: ${p.milepost_miles} mi (${p.distance_from_route_miles} mi off-route)<br/>` +
+            `Price: $${p.retail_price_usd.toFixed(3)}/gal<br/>` +
+            `Buy: ${p.gallons_purchased} gal ($${p.cost_usd.toFixed(2)})`
+          );
+        }
+      }
+    }).addTo(map);
+
+    map.fitBounds(routeLayer.getBounds(), { padding: [40, 40] });
+  </script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Environment & Local Secrets
+.env
+*.log
+
+# Django local artifacts (data/city_state_geocodes.json is committed so setup is 1-command & offline)
+db.sqlite3
+*.sqlite3
+staticfiles/
+media/
+.coverage
+htmlcov/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
