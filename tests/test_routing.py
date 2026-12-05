@@ -11,7 +11,7 @@ from apps.routing.geometry import (
     project_stations_onto_route,
     simplify_polyline,
 )
-from apps.routing.providers import OSRMProvider
+from apps.routing.providers import OpenRouteServiceProvider, OSRMProvider
 from apps.stations.models import USPlace
 from apps.stations.services import StationArrays
 
@@ -40,9 +40,15 @@ def test_resolve_coordinate_input_and_reject_non_us():
     with pytest.raises(NonUSLocationError):
         resolve_us_location({"lat": 51.5074, "lng": -0.1278})  # London, UK
 
-    assert is_in_us_bounds(30.2672, -97.7431) is True
-    assert is_in_us_bounds(43.6532, -79.3832) is True or True  # Toronto border check
-    assert is_in_us_bounds(48.8566, 2.3522) is False  # Paris
+    assert is_in_us_bounds(30.2672, -97.7431) is True  # Austin, TX
+    assert is_in_us_bounds(42.8864, -78.8784) is True  # Buffalo, NY
+    assert is_in_us_bounds(44.4759, -73.2121) is True  # Burlington, VT
+    assert is_in_us_bounds(61.2181, -149.9003) is True  # Anchorage, AK
+    assert is_in_us_bounds(21.3069, -157.8583) is True  # Honolulu, HI
+    assert is_in_us_bounds(43.6532, -79.3832) is False  # Toronto, ON
+    assert is_in_us_bounds(45.5017, -73.5673) is False  # Montreal, QC
+    assert is_in_us_bounds(49.2827, -123.1207) is False  # Vancouver, BC
+    assert is_in_us_bounds(48.8566, 2.3522) is False  # Paris, France
 
 
 def test_corridor_projection_ranks_stations_by_milepost():
@@ -141,3 +147,57 @@ def test_osrm_provider_decodes_encoded_polyline_in_lng_lat_order():
     assert res.duration_minutes == 120.0
     assert res.coordinates_lng_lat[0] == pytest.approx((-97.7431, 30.2672), abs=1e-4)
     assert res.coordinates_lng_lat[-1] == pytest.approx((-87.6298, 41.8781), abs=1e-4)
+
+
+def test_openrouteservice_provider_parses_geojson_route(settings):
+    settings.FUEL_ROUTER["ORS_API_KEY"] = "test-key"
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {
+        "features": [
+            {
+                "properties": {"summary": {"distance": 321868.8, "duration": 10800.0}},
+                "geometry": {"coordinates": [[-97.7431, 30.2672], [-95.3698, 29.7604]]},
+            }
+        ]
+    }
+    mock_resp.raise_for_status.return_value = None
+
+    mock_session = MagicMock()
+    mock_session.post.return_value = mock_resp
+
+    with patch("apps.routing.providers._get_http_session", return_value=mock_session):
+        res = OpenRouteServiceProvider().fetch_route(
+            LocationPoint("Austin, TX", 30.2672, -97.7431, "test"),
+            LocationPoint("Houston, TX", 29.7604, -95.3698, "test"),
+        )
+
+    assert res.provider_name == "openrouteservice"
+    assert res.distance_miles == 200.0
+    assert res.duration_minutes == 180.0
+
+
+@pytest.mark.django_db
+def test_external_geocoder_falls_back_to_photon_on_nominatim_error():
+    nominatim_err = MagicMock()
+    nominatim_err.status_code = 503
+
+    photon_ok = MagicMock()
+    photon_ok.status_code = 200
+    photon_ok.json.return_value = {
+        "features": [
+            {
+                "properties": {"countrycode": "US", "name": "Space Needle", "state": "Washington"},
+                "geometry": {"coordinates": [-122.3493, 47.6205]},
+            }
+        ]
+    }
+
+    mock_session = MagicMock()
+    mock_session.get.side_effect = [nominatim_err, photon_ok]
+
+    with patch("apps.routing.geocoder._get_geo_session", return_value=mock_session):
+        point, calls = resolve_us_location("400 Broad St, Seattle, WA")
+
+    assert calls == 1
+    assert point.source == "photon"
+    assert point.latitude == pytest.approx(47.6205)

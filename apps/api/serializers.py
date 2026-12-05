@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.stations.models import FuelStation
 
 
+@extend_schema_field(OpenApiTypes.STR)
 class LocationInputField(serializers.Field):
     """Accepts either a location string ('Austin, TX' / '30.2672,-97.7431') or {lat, lng} dict."""
 
@@ -77,6 +80,77 @@ class RouteOptimizeRequestSerializer(serializers.Serializer):
         default=None,
         help_text="Optional starting fuel in miles (defaults to full tank = max_range_miles).",
     )
+
+
+class ResolvedEndpointSerializer(serializers.Serializer):
+    label = serializers.CharField()
+    latitude = serializers.FloatField()
+    longitude = serializers.FloatField()
+    resolution_source = serializers.CharField()
+
+
+class RouteSummarySerializer(serializers.Serializer):
+    total_distance_miles = serializers.FloatField()
+    estimated_duration_minutes = serializers.FloatField()
+    vehicle_max_range_miles = serializers.FloatField()
+    vehicle_mpg = serializers.FloatField()
+    tank_capacity_gallons = serializers.FloatField()
+    total_fuel_stops = serializers.IntegerField()
+    total_gallons_consumed = serializers.FloatField()
+    gallons_purchased_on_route = serializers.FloatField()
+    on_route_fuel_cost_usd = serializers.FloatField()
+    starting_tank_gallons_used = serializers.FloatField()
+    starting_tank_cost_usd = serializers.FloatField()
+    total_fuel_cost_usd = serializers.FloatField()
+    weighted_avg_price_per_gallon = serializers.FloatField()
+    corridor_avg_price_per_gallon = serializers.FloatField()
+    estimated_savings_usd = serializers.FloatField()
+
+
+class PlannedFuelStopSerializer(serializers.Serializer):
+    stop_number = serializers.IntegerField()
+    opis_id = serializers.IntegerField()
+    name = serializers.CharField()
+    address = serializers.CharField()
+    city = serializers.CharField()
+    state = serializers.CharField()
+    latitude = serializers.FloatField()
+    longitude = serializers.FloatField()
+    milepost_miles = serializers.FloatField()
+    distance_from_route_miles = serializers.FloatField()
+    retail_price_usd = serializers.FloatField()
+    gallons_purchased = serializers.FloatField()
+    cost_usd = serializers.FloatField()
+    fuel_on_arrival_miles = serializers.FloatField()
+    fuel_after_fill_miles = serializers.FloatField()
+    geocode_source = serializers.CharField()
+
+
+class RouteMetaSerializer(serializers.Serializer):
+    routing_provider = serializers.CharField()
+    route_cache_hit = serializers.BooleanField()
+    external_api_calls = serializers.IntegerField()
+    corridor_stations_evaluated = serializers.IntegerField()
+    corridor_radius_miles_used = serializers.FloatField()
+    processing_time_ms = serializers.FloatField()
+
+
+class RouteOptimizeResponseSerializer(serializers.Serializer):
+    route_id = serializers.CharField()
+    start = ResolvedEndpointSerializer()
+    finish = ResolvedEndpointSerializer()
+    route_summary = RouteSummarySerializer()
+    fuel_stops = PlannedFuelStopSerializer(many=True)
+    map_preview_url = serializers.URLField()
+    map_geojson = serializers.DictField()
+    meta = RouteMetaSerializer()
+
+
+class HealthCheckResponseSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    routing_provider = serializers.CharField()
+    vehicle_defaults = serializers.DictField()
+    dataset = serializers.DictField()
 
 
 class FuelStationSerializer(serializers.ModelSerializer):

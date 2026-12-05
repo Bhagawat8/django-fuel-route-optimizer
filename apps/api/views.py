@@ -13,7 +13,12 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.api.serializers import FuelStationSerializer, RouteOptimizeRequestSerializer
+from apps.api.serializers import (
+    FuelStationSerializer,
+    HealthCheckResponseSerializer,
+    RouteOptimizeRequestSerializer,
+    RouteOptimizeResponseSerializer,
+)
 from apps.api.services import plan_optimal_fuel_route
 from apps.stations.models import FuelStation, USPlace
 
@@ -21,7 +26,13 @@ from apps.stations.models import FuelStation, USPlace
 class HealthCheckView(APIView):
     """Health & dataset readiness probe."""
 
-    @extend_schema(summary="Health check", tags=["System"])
+    serializer_class = HealthCheckResponseSerializer
+
+    @extend_schema(
+        summary="Health check",
+        tags=["System"],
+        responses={200: HealthCheckResponseSerializer},
+    )
     def get(self, request: Request) -> Response:
         total_stations = FuelStation.objects.count()
         geocoded_stations = FuelStation.objects.filter(
@@ -51,10 +62,13 @@ class HealthCheckView(APIView):
 class RouteOptimizeView(APIView):
     """Compute an optimal US driving route, cost-minimized fuel stops, total fuel cost, and map."""
 
+    serializer_class = RouteOptimizeRequestSerializer
+
     @extend_schema(
         summary="Optimize route and fuel stops (POST)",
         tags=["Routing"],
         request=RouteOptimizeRequestSerializer,
+        responses={200: RouteOptimizeResponseSerializer},
         examples=[
             OpenApiExample(
                 "Austin, TX to Chicago, IL",
@@ -89,6 +103,7 @@ class RouteOptimizeView(APIView):
     @extend_schema(
         summary="Optimize route and fuel stops (GET)",
         tags=["Routing"],
+        responses={200: RouteOptimizeResponseSerializer},
         parameters=[
             OpenApiParameter(
                 name="start",

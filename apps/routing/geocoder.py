@@ -11,6 +11,7 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from apps.api.exceptions import LocationResolutionError, NonUSLocationError
 from apps.stations.geocoding_utils import (
@@ -31,7 +32,13 @@ def _get_geo_session() -> requests.Session:
     global _GEO_SESSION
     if _GEO_SESSION is None:
         session = requests.Session()
-        adapter = HTTPAdapter(pool_connections=4, pool_maxsize=8)
+        retry = Retry(
+            total=2,
+            backoff_factor=0.3,
+            status_forcelist=(429, 502, 503, 504),
+            allowed_methods=frozenset({"GET"}),
+        )
+        adapter = HTTPAdapter(pool_connections=4, pool_maxsize=8, max_retries=retry)
         session.mount("https://", adapter)
         session.mount("http://", adapter)
         _GEO_SESSION = session
@@ -45,10 +52,11 @@ _CITY_STATE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Bounding boxes covering contiguous USA, Alaska, and Hawaii
+# Bounding boxes covering contiguous USA (with Canadian border exclusions), Alaska, and Hawaii
 _US_REGIONS = (
-    # Contiguous 48 states + DC
-    (24.3, 49.5, -125.0, -66.8),
+    # Contiguous 48 states + DC (western & plains up to 49th parallel; eastern Great Lakes / New England)
+    (24.3, 49.05, -125.0, -96.0),
+    (24.3, 49.4, -96.0, -66.8),
     # Alaska
     (51.0, 71.6, -179.9, -129.9),
     # Hawaii
@@ -66,11 +74,17 @@ class LocationPoint:
 
 
 def is_in_us_bounds(lat: float, lng: float) -> bool:
-    """Verify whether a coordinate falls within US geographic bounding boxes."""
-    return any(
+    """Verify whether a coordinate falls within US geographic bounds."""
+    in_region = any(
         min_lat <= lat <= max_lat and min_lng <= lng <= max_lng
         for min_lat, max_lat, min_lng, max_lng in _US_REGIONS
     )
+    if not in_region:
+        return False
+    # Exclude Southern Ontario peninsula / Toronto / Ottawa / Montreal pockets inside coarse box
+    if 43.3 <= lat <= 47.0 and -82.0 <= lng <= -77.5:
+        return False
+    return not (45.1 <= lat <= 49.4 and -79.5 <= lng <= -71.5)
 
 
 def _resolve_state_code(raw_state: str) -> str | None:

@@ -11,6 +11,7 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from apps.api.exceptions import RoutingProviderError
 from apps.routing.geocoder import LocationPoint
@@ -23,11 +24,17 @@ _HTTP_SESSION: requests.Session | None = None
 
 
 def _get_http_session() -> requests.Session:
-    """Return a shared HTTP session with TCP/TLS keep-alive pooling."""
+    """Return a shared HTTP session with TCP/TLS keep-alive pooling and transient retries."""
     global _HTTP_SESSION
     if _HTTP_SESSION is None:
         session = requests.Session()
-        adapter = HTTPAdapter(pool_connections=10, pool_maxsize=20)
+        retry = Retry(
+            total=2,
+            backoff_factor=0.3,
+            status_forcelist=(429, 502, 503, 504),
+            allowed_methods=frozenset({"GET", "POST"}),
+        )
+        adapter = HTTPAdapter(pool_connections=10, pool_maxsize=20, max_retries=retry)
         session.mount("https://", adapter)
         session.mount("http://", adapter)
         _HTTP_SESSION = session

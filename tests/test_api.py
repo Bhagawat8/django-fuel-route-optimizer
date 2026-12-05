@@ -172,3 +172,59 @@ def test_missing_start_or_finish_returns_400():
 
     partial_post = client.post(reverse("route-optimize"), {"start": "Austin, TX"}, format="json")
     assert partial_post.status_code == 400
+
+
+@pytest.mark.django_db
+def test_get_route_optimize_and_sparse_corridor_auto_widening():
+    USPlace.objects.create(
+        name="El Paso",
+        name_normalized="EL PASO",
+        state="TX",
+        latitude=31.7619,
+        longitude=-106.485,
+        population=678815,
+    )
+    USPlace.objects.create(
+        name="Tucson",
+        name_normalized="TUCSON",
+        state="AZ",
+        latitude=32.2226,
+        longitude=-110.9747,
+        population=542629,
+    )
+    # Place a single station ~22 miles north of the straight I-10 line (outside default 15 mi radius)
+    FuelStation.objects.create(
+        opis_id=501,
+        name="Desert Oasis Stop",
+        address="US-70",
+        city="Safford",
+        state="AZ",
+        country="US",
+        retail_price="3.2500",
+        avg_retail_price="3.2500",
+        max_retail_price="3.2500",
+        latitude=32.32,
+        longitude=-108.7,
+        geocode_source="test",
+    )
+
+    mock_route = RouteResult(
+        distance_miles=580.0,
+        duration_minutes=500.0,
+        coordinates_lng_lat=[(-106.485, 31.7619), (-108.7, 32.0), (-110.9747, 32.2226)],
+        provider_name="osrm",
+        cache_hit=False,
+        external_calls=1,
+    )
+
+    client = APIClient()
+    with patch("apps.api.services.get_cached_route", return_value=mock_route):
+        resp = client.get(
+            reverse("route-optimize"),
+            {"start": "El Paso, TX", "finish": "Tucson, AZ"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["meta"]["corridor_radius_miles_used"] == 30.0
+    assert body["route_summary"]["total_fuel_stops"] == 1

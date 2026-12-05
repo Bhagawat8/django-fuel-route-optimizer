@@ -249,7 +249,7 @@ python manage.py runserver
 ### Automated Tests & Linter
 
 ```powershell
-pytest          # Runs 14 unit & integration tests (optimizer math, ETL, routing, caching, API)
+pytest          # Runs 17 unit & integration tests (optimizer math, ETL, routing, caching, API)
 ruff check .    # Verifies lint & import formatting
 ```
 

@@ -81,14 +81,24 @@ DATABASES = {
     }
 }
 
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "fuel-router-cache",
-        "TIMEOUT": int(os.getenv("CACHE_TTL_SECONDS", "86400")),
-        "OPTIONS": {"MAX_ENTRIES": 2000},
+_REDIS_URL = os.getenv("REDIS_URL", "").strip()
+if _REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": _REDIS_URL,
+            "TIMEOUT": int(os.getenv("CACHE_TTL_SECONDS", "86400")),
+        }
     }
-}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "fuel-router-cache",
+            "TIMEOUT": int(os.getenv("CACHE_TTL_SECONDS", "86400")),
+            "OPTIONS": {"MAX_ENTRIES": 2000},
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -115,6 +125,12 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.JSONRenderer",
         "rest_framework.renderers.BrowsableAPIRenderer",
     ],
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.getenv("API_RATE_LIMIT", "120/minute"),
+    },
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,
     "EXCEPTION_HANDLER": "apps.api.exceptions.custom_exception_handler",
@@ -149,7 +165,6 @@ FUEL_ROUTER = {
     "REQUEST_TIMEOUT_SECONDS": float(os.getenv("REQUEST_TIMEOUT_SECONDS", "10")),
     "FUEL_CSV_PATH": BASE_DIR / "fuel-prices-for-be-assessment.csv",
     "GEOCODE_CACHE_PATH": BASE_DIR / "data" / "city_state_geocodes.json",
-    "US_CITIES_CACHE_PATH": BASE_DIR / "data" / "us_places_index.json",
 }
 
 LOGGING = {
