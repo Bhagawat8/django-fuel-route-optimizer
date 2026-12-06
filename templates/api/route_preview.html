@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>Route Map: {{ payload.start.label }} → {{ payload.finish.label }}</title>
   <link
     rel="stylesheet"
@@ -99,12 +100,29 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
     const data = JSON.parse(document.getElementById("route-data").textContent);
-    const map = L.map("map", { preferCanvas: true });
+    const map = L.map("map", { preferCanvas: true }).setView([39.5, -98.35], 4);
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 18,
-      attribution: "&copy; OpenStreetMap contributors"
-    }).addTo(map);
+    const primaryTiles = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      {
+        maxZoom: 19,
+        attribution: "Tiles &copy; Esri"
+      }
+    ).addTo(map);
+
+    let fallbackUsed = false;
+    primaryTiles.on("tileerror", () => {
+      if (fallbackUsed) return;
+      fallbackUsed = true;
+      map.removeLayer(primaryTiles);
+      L.tileLayer(
+        "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+        {
+          maxZoom: 17,
+          attribution: "Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap"
+        }
+      ).addTo(map);
+    });
 
     const routeLayer = L.geoJSON(data.map_geojson, {
       style: (feature) => {
@@ -144,7 +162,16 @@
       }
     }).addTo(map);
 
-    map.fitBounds(routeLayer.getBounds(), { padding: [40, 40] });
+    const bounds = routeLayer.getBounds();
+    if (bounds.isValid()) {
+      const rightPad = window.innerWidth > 900 ? 380 : 40;
+      map.fitBounds(bounds, {
+        paddingTopLeft: [40, 40],
+        paddingBottomRight: [rightPad, 40],
+        maxZoom: 12,
+        animate: false
+      });
+    }
   </script>
 </body>
 </html>
