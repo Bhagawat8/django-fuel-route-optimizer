@@ -2,6 +2,8 @@
 
 A production-grade **Django 6.1 + Django REST Framework** backend service that computes optimal US driving routes, selects cost-minimized refueling stops along the route for a vehicle with a **500-mile maximum range** and **10 MPG** fuel economy (`50`-gallon tank), calculates total trip fuel spend, and returns both standards-compliant **GeoJSON** and an interactive **Leaflet** map preview.
 
+> **Walkthrough & Live Demo (Loom):** [Watch the 5-Minute API & Code Demo](https://www.loom.com/share/51cc9cc05c644e97a7d6289582b0f1a2)
+
 ---
 
 ## Table of Contents
@@ -24,7 +26,7 @@ A production-grade **Django 6.1 + Django REST Framework** backend service that c
 | Requirement ([objective.txt](objective.txt)) | Implemented Solution |
 | --- | --- |
 | US start and finish locations | Accepts `"City, ST"`, arbitrary addresses, `"lat, lng"` strings, or `{"lat", "lng"}` objects; strictly enforces US bounds (`400 non_us_location` otherwise). |
-| Map of the route + optimal fuel stops | Returns RFC 7946 `map_geojson` (`LineString` + Start/Finish/Stop `Point` markers) **and** a Django-served interactive Leaflet map at `map_preview_url`. |
+| Map of the route + optimal fuel stops | Returns RFC 7946 `map_geojson` (`LineString` + Start/Finish/Stop `Point` markers) **and** a Django-served interactive Leaflet map at `map_preview_url` (keyless Esri World Street Map + OpenTopoMap fallback). |
 | 500-mile max range & 10 MPG | Modeled in `apps/optimizer/engine.py` (`50`-gallon tank) using an exact variable-fill lookahead algorithm. |
 | Total money spent on fuel | Reports `on_route_fuel_cost_usd`, `starting_tank_cost_usd`, `total_fuel_cost_usd` (across all `distance / 10` gallons consumed), and `estimated_savings_usd`. |
 | Attached fuel price CSV | All `8,151` rows ingested into `6,738` unique stations and `8,151` preserved price quotes; pre-geocoded offline (`98.81%` exact city-level). |
@@ -268,6 +270,8 @@ pytest          # Runs 18 unit & integration tests (optimizer math, ETL, routing
 ```
 
 ### Postman & Loom Demo Workflow (≤ 5 Minutes)
+
+- **Recorded Demo Video**: [https://www.loom.com/share/51cc9cc05c644e97a7d6289582b0f1a2](https://www.loom.com/share/51cc9cc05c644e97a7d6289582b0f1a2)
 
 1. Import [postman/Fuel_Route_Optimizer.postman_collection.json](postman/Fuel_Route_Optimizer.postman_collection.json) into Postman.
 2. Run **1. Health Check** (`GET /api/v1/health/`) to show `6,738` stations ready.
