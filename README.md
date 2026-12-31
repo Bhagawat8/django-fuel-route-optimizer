@@ -8,6 +8,10 @@ A production-grade **Django 6.1 + Django REST Framework** backend service that c
 
 > **Walkthrough & Live Demo:** [Watch the 5-Minute API & Code Demo](https://www.loom.com/share/51cc9cc05c644e97a7d6289582b0f1a2)
 
+![Interactive Leaflet Route & Fuel Stop Preview](docs/screenshots/leaflet_preview.png)
+
+![OpenAPI Swagger UI](docs/screenshots/swagger_ui.png)
+
 ---
 
 ## Table of Contents
@@ -270,7 +274,7 @@ docker run --rm -p 8000:8000 fuel-route-optimizer
 python manage.py check
 python manage.py spectacular --validate --fail-on-warn --file schema.yml
 ruff check .    # Verifies lint & import formatting
-pytest          # Runs 18 unit & integration tests (optimizer math, ETL, routing, caching, API)
+pytest          # Runs 24 unit & integration tests (optimizer math, ETL, routing, caching, errors, API)
 ```
 
 ### Postman Demo Workflow (≤ 5 Minutes)

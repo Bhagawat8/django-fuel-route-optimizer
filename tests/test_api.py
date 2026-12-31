@@ -228,3 +228,74 @@ def test_get_route_optimize_and_sparse_corridor_auto_widening():
     body = resp.json()
     assert body["meta"]["corridor_radius_miles_used"] == 30.0
     assert body["route_summary"]["total_fuel_stops"] == 1
+
+
+@pytest.mark.django_db
+def test_unreachable_route_returns_422_when_no_stations_exist():
+    USPlace.objects.create(
+        name="Boise",
+        name_normalized="BOISE",
+        state="ID",
+        latitude=43.615,
+        longitude=-116.2023,
+        population=235684,
+    )
+    USPlace.objects.create(
+        name="Denver",
+        name_normalized="DENVER",
+        state="CO",
+        latitude=39.7392,
+        longitude=-104.9903,
+        population=715522,
+    )
+    mock_route = RouteResult(
+        distance_miles=830.0,
+        duration_minutes=740.0,
+        coordinates_lng_lat=[(-116.2023, 43.615), (-104.9903, 39.7392)],
+        provider_name="osrm",
+        cache_hit=False,
+        external_calls=1,
+    )
+    client = APIClient()
+    with patch("apps.api.services.get_cached_route", return_value=mock_route):
+        resp = client.post(
+            reverse("route-optimize"),
+            {"start": "Boise, ID", "finish": "Denver, CO"},
+            format="json",
+        )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "unreachable_fuel_route"
+
+
+@pytest.mark.django_db
+def test_non_us_coordinates_return_400_non_us_location():
+    client = APIClient()
+    resp = client.post(
+        reverse("route-optimize"),
+        {
+            "start": {"lat": 51.5074, "lng": -0.1278},
+            "finish": {"lat": 30.2672, "lng": -97.7431},
+        },
+        format="json",
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "non_us_location"
+
+
+@pytest.mark.django_db
+def test_invalid_vehicle_tuning_params_return_400():
+    client = APIClient()
+    resp = client.post(
+        reverse("route-optimize"),
+        {"start": "Austin, TX", "finish": "Chicago, IL", "max_range_miles": -100, "mpg": 0},
+        format="json",
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "validation_error"
+
+
+@pytest.mark.django_db
+def test_route_preview_unknown_id_returns_404():
+    client = APIClient()
+    resp = client.get("/api/v1/routes/preview/nonexistentid1234/")
+    assert resp.status_code == 404

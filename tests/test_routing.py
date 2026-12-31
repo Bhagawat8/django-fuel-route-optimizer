@@ -201,3 +201,32 @@ def test_external_geocoder_falls_back_to_photon_on_nominatim_error():
     assert calls == 1
     assert point.source == "photon"
     assert point.latitude == pytest.approx(47.6205)
+
+
+def test_openrouteservice_missing_api_key_raises_provider_error(settings):
+    from apps.routing.providers import RoutingProviderError
+
+    settings.FUEL_ROUTER["ORS_API_KEY"] = ""
+    with pytest.raises(RoutingProviderError):
+        OpenRouteServiceProvider().fetch_route(
+            LocationPoint("Austin, TX", 30.2672, -97.7431, "test"),
+            LocationPoint("Houston, TX", 29.7604, -95.3698, "test"),
+        )
+
+
+def test_openrouteservice_http_failure_raises_provider_error(settings):
+    import requests
+
+    from apps.routing.providers import RoutingProviderError
+
+    settings.FUEL_ROUTER["ORS_API_KEY"] = "test-key"
+    mock_session = MagicMock()
+    mock_session.post.side_effect = requests.RequestException("service down")
+    with (
+        patch("apps.routing.providers._get_http_session", return_value=mock_session),
+        pytest.raises(RoutingProviderError),
+    ):
+        OpenRouteServiceProvider().fetch_route(
+            LocationPoint("Austin, TX", 30.2672, -97.7431, "test"),
+            LocationPoint("Houston, TX", 29.7604, -95.3698, "test"),
+        )

@@ -117,67 +117,19 @@ def build_route_geojson(
     }
 
 
-def plan_optimal_fuel_route(
+def _optimize_with_widening_radius(
+    route,
+    cum_miles,
+    stations,
     *,
-    start_input: str | dict,
-    finish_input: str | dict,
-    max_range_miles: float | None = None,
-    mpg: float | None = None,
-    corridor_radius_miles: float | None = None,
-    initial_fuel_miles: float | None = None,
-    preview_base_url: str = "",
-) -> dict:
-    """Resolve locations, fetch route (<=1 external call), optimize fuel stops, and assemble response."""
-    t0 = time.perf_counter()
-
-    cfg = settings.FUEL_ROUTER
-    eff_max_range = max_range_miles if max_range_miles is not None else cfg["VEHICLE_MAX_RANGE_MILES"]
-    eff_mpg = mpg if mpg is not None else cfg["VEHICLE_MPG"]
-    eff_radius = (
-        corridor_radius_miles
-        if corridor_radius_miles is not None
-        else cfg["DEFAULT_CORRIDOR_RADIUS_MILES"]
-    )
-
-    start_point, start_geo_calls = resolve_us_location(start_input)
-    finish_point, finish_geo_calls = resolve_us_location(finish_input)
-
-    plan_key_raw = (
-        f"{cfg['ROUTING_PROVIDER']}:{start_point.latitude:.4f},{start_point.longitude:.4f}->"
-        f"{finish_point.latitude:.4f},{finish_point.longitude:.4f}:"
-        f"{eff_max_range}:{eff_mpg}:{eff_radius}:{initial_fuel_miles}"
-    )
-    plan_cache_key = "plan:" + hashlib.sha256(plan_key_raw.encode("utf-8")).hexdigest()[:24]
-    cached_plan = cache.get(plan_cache_key)
-    if cached_plan is not None:
-        payload = copy.deepcopy(cached_plan)
-        preview_path = f"/api/v1/routes/preview/{payload['route_id']}/"
-        payload["map_preview_url"] = (
-            f"{preview_base_url.rstrip('/')}{preview_path}"
-            if preview_base_url
-            else preview_path
-        )
-        payload["meta"]["route_cache_hit"] = True
-        payload["meta"]["external_api_calls"] = start_geo_calls + finish_geo_calls
-        payload["meta"]["processing_time_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
-        cache.set(f"preview:{payload['route_id']}", payload)
-        return payload
-
-    route = get_cached_route(start_point, finish_point)
-    cum_miles = compute_cumulative_miles(route.coordinates_lng_lat)
-    stations = get_station_arrays(include_canada=False)
-
-    # Auto-widen corridor search radius if a sparse rural highway gap prevents reaching 500 mi
-    candidate_radii = [eff_radius]
-    for fallback_r in (30.0, 50.0, 75.0):
-        if fallback_r > eff_radius:
-            candidate_radii.append(fallback_r)
-
-    optimization: OptimizationResult | None = None
-    used_radius = eff_radius
-    corridor_count = 0
+    eff_radius: float,
+    eff_max_range: float,
+    eff_mpg: float,
+    initial_fuel_miles: float | None,
+) -> tuple[OptimizationResult, float, int]:
+    """Run corridor projection + optimizer, widening the search radius across sparse gaps."""
+    candidate_radii = [eff_radius, *(r for r in (30.0, 50.0, 75.0) if r > eff_radius)]
     last_error: UnreachableRouteError | None = None
-
     for radius in candidate_radii:
         corridor = project_stations_onto_route(
             route.coordinates_lng_lat,
@@ -185,7 +137,6 @@ def plan_optimal_fuel_route(
             stations,
             max_corridor_miles=radius,
         )
-        corridor_count = len(corridor)
         try:
             optimization = optimize_fuel_stops(
                 route.distance_miles,
@@ -194,31 +145,29 @@ def plan_optimal_fuel_route(
                 mpg=eff_mpg,
                 initial_fuel_miles=initial_fuel_miles,
             )
-            used_radius = radius
-            break
+            return optimization, radius, len(corridor)
         except UnreachableRouteError as exc:
             last_error = exc
-            continue
+    assert last_error is not None
+    raise last_error
 
-    if optimization is None:
-        assert last_error is not None
-        raise last_error
 
-    map_geojson = build_route_geojson(start_point, finish_point, route, optimization)
-
-    route_id = hashlib.sha256(
-        f"{start_point.latitude:.4f},{start_point.longitude:.4f}->"
-        f"{finish_point.latitude:.4f},{finish_point.longitude:.4f}:"
-        f"{eff_max_range}:{eff_mpg}:{used_radius}:{initial_fuel_miles}".encode()
-    ).hexdigest()[:16]
-
-    preview_path = f"/api/v1/routes/preview/{route_id}/"
-    preview_url = f"{preview_base_url.rstrip('/')}{preview_path}" if preview_base_url else preview_path
-
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-    external_calls_total = start_geo_calls + finish_geo_calls + route.external_calls
-
-    response_payload = {
+def _build_route_response_payload(
+    *,
+    route_id: str,
+    start_point,
+    finish_point,
+    route,
+    optimization: OptimizationResult,
+    map_geojson: dict,
+    preview_url: str,
+    external_calls_total: int,
+    corridor_count: int,
+    used_radius: float,
+    elapsed_ms: float,
+) -> dict:
+    """Serialize the complete route optimization response matching OpenAPI schemas."""
+    return {
         "route_id": route_id,
         "start": {
             "label": start_point.label,
@@ -282,6 +231,91 @@ def plan_optimal_fuel_route(
             "processing_time_ms": elapsed_ms,
         },
     }
+
+
+def plan_optimal_fuel_route(
+    *,
+    start_input: str | dict,
+    finish_input: str | dict,
+    max_range_miles: float | None = None,
+    mpg: float | None = None,
+    corridor_radius_miles: float | None = None,
+    initial_fuel_miles: float | None = None,
+    preview_base_url: str = "",
+) -> dict:
+    """Resolve locations, fetch route (<=1 external call), optimize fuel stops, and assemble response."""
+    t0 = time.perf_counter()
+
+    cfg = settings.FUEL_ROUTER
+    eff_max_range = max_range_miles if max_range_miles is not None else cfg["VEHICLE_MAX_RANGE_MILES"]
+    eff_mpg = mpg if mpg is not None else cfg["VEHICLE_MPG"]
+    eff_radius = (
+        corridor_radius_miles
+        if corridor_radius_miles is not None
+        else cfg["DEFAULT_CORRIDOR_RADIUS_MILES"]
+    )
+
+    start_point, start_geo_calls = resolve_us_location(start_input)
+    finish_point, finish_geo_calls = resolve_us_location(finish_input)
+
+    plan_key_raw = (
+        f"{cfg['ROUTING_PROVIDER']}:{start_point.latitude:.4f},{start_point.longitude:.4f}->"
+        f"{finish_point.latitude:.4f},{finish_point.longitude:.4f}:"
+        f"{eff_max_range}:{eff_mpg}:{eff_radius}:{initial_fuel_miles}"
+    )
+    plan_cache_key = "plan:" + hashlib.sha256(plan_key_raw.encode("utf-8")).hexdigest()[:24]
+    cached_plan = cache.get(plan_cache_key)
+    if cached_plan is not None:
+        payload = copy.deepcopy(cached_plan)
+        preview_path = f"/api/v1/routes/preview/{payload['route_id']}/"
+        payload["map_preview_url"] = (
+            f"{preview_base_url.rstrip('/')}{preview_path}"
+            if preview_base_url
+            else preview_path
+        )
+        payload["meta"]["route_cache_hit"] = True
+        payload["meta"]["external_api_calls"] = start_geo_calls + finish_geo_calls
+        payload["meta"]["processing_time_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        cache.set(f"preview:{payload['route_id']}", payload)
+        return payload
+
+    route = get_cached_route(start_point, finish_point)
+    cum_miles = compute_cumulative_miles(route.coordinates_lng_lat)
+    stations = get_station_arrays(include_canada=False)
+    optimization, used_radius, corridor_count = _optimize_with_widening_radius(
+        route,
+        cum_miles,
+        stations,
+        eff_radius=eff_radius,
+        eff_max_range=eff_max_range,
+        eff_mpg=eff_mpg,
+        initial_fuel_miles=initial_fuel_miles,
+    )
+
+    map_geojson = build_route_geojson(start_point, finish_point, route, optimization)
+    route_id = hashlib.sha256(
+        f"{start_point.latitude:.4f},{start_point.longitude:.4f}->"
+        f"{finish_point.latitude:.4f},{finish_point.longitude:.4f}:"
+        f"{eff_max_range}:{eff_mpg}:{used_radius}:{initial_fuel_miles}".encode()
+    ).hexdigest()[:16]
+    preview_path = f"/api/v1/routes/preview/{route_id}/"
+    preview_url = f"{preview_base_url.rstrip('/')}{preview_path}" if preview_base_url else preview_path
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    external_calls_total = start_geo_calls + finish_geo_calls + route.external_calls
+
+    response_payload = _build_route_response_payload(
+        route_id=route_id,
+        start_point=start_point,
+        finish_point=finish_point,
+        route=route,
+        optimization=optimization,
+        map_geojson=map_geojson,
+        preview_url=preview_url,
+        external_calls_total=external_calls_total,
+        corridor_count=corridor_count,
+        used_radius=used_radius,
+        elapsed_ms=elapsed_ms,
+    )
 
     cache.set(plan_cache_key, response_payload)
     cache.set(f"preview:{route_id}", response_payload)
