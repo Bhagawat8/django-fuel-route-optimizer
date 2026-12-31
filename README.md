@@ -1,8 +1,12 @@
 # Fuel Route Optimizer — Engineering Report & Documentation
 
+[![CI](https://github.com/Bhagawat8/django-fuel-route-optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/Bhagawat8/django-fuel-route-optimizer/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+
 A production-grade **Django 6.1 + Django REST Framework** backend service that computes optimal US driving routes, selects cost-minimized refueling stops along the route for a vehicle with a **500-mile maximum range** and **10 MPG** fuel economy (`50`-gallon tank), calculates total trip fuel spend, and returns both standards-compliant **GeoJSON** and an interactive **Leaflet** map preview.
 
-> **Walkthrough & Live Demo (Loom):** [Watch the 5-Minute API & Code Demo](https://www.loom.com/share/51cc9cc05c644e97a7d6289582b0f1a2)
+> **Walkthrough & Live Demo:** [Watch the 5-Minute API & Code Demo](https://www.loom.com/share/51cc9cc05c644e97a7d6289582b0f1a2)
 
 ---
 
@@ -17,7 +21,7 @@ A production-grade **Django 6.1 + Django REST Framework** backend service that c
 7. [API Reference](#7-api-reference)
 8. [Project Structure](#8-project-structure)
 9. [Local Setup & Usage](#9-local-setup--usage)
-10. [Testing, Linting & Loom/Postman Demo Guide](#10-testing-linting--loompostman-demo-guide)
+10. [Testing, Linting & API Demo Guide](#10-testing-linting--api-demo-guide)
 
 ---
 
@@ -64,7 +68,7 @@ flowchart LR
 
 ## 3. Dataset Audit & Data Engineering
 
-Inspecting [fuel-prices-for-be-assessment.csv](fuel-prices-for-be-assessment.csv) revealed four real-world data challenges addressed in `apps/stations`:
+Inspecting [fuel_prices_us.csv](fuel_prices_us.csv) revealed four real-world data challenges addressed in `apps/stations`:
 
 | Finding in Raw CSV | Engineering Solution |
 | --- | --- |
@@ -157,7 +161,7 @@ Measured locally against `manage.py runserver` + live OSRM public API + all `6,7
 }
 ```
 
-Optional tuning parameters (all default to the assignment specification):
+Optional tuning parameters (all default to the project specification):
 
 - `max_range_miles` (default `500.0`)
 - `mpg` (default `10.0`)
@@ -194,7 +198,7 @@ Codes: `validation_error` (`400`), `location_resolution_error` (`400`), `non_us_
 ## 8. Project Structure
 
 ```text
-Backend_django/
+django-fuel-route-optimizer/
 ├── .github/workflows/ci.yml        # Automated CI checks (Django check, OpenAPI, Ruff, Pytest)
 ├── config/                         # Django project settings, URLs, WSGI/ASGI
 ├── apps/
@@ -212,11 +216,11 @@ Backend_django/
 ├── tests/                          # Unit & API integration test suite (pytest)
 ├── postman/
 │   └── Fuel_Route_Optimizer.postman_collection.json
-├── fuel-prices-for-be-assessment.csv
+├── fuel_prices_us.csv
 ├── Dockerfile
 ├── .dockerignore
+├── LICENSE
 ├── requirements.txt
-├── requirement.txt
 ├── pyproject.toml
 └── .env.example
 ```
@@ -230,7 +234,7 @@ Backend_django/
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 2. Install dependencies (requirements.txt and requirement.txt stay synced)
+# 2. Install dependencies
 pip install -r requirements.txt
 
 # 3. Configure environment (optional; sensible defaults work out of the box)
@@ -258,7 +262,7 @@ docker run --rm -p 8000:8000 fuel-route-optimizer
 
 ---
 
-## 10. Testing, Linting & Loom/Postman Demo Guide
+## 10. Testing, Linting & API Demo Guide
 
 ### Automated Tests & Linter
 
@@ -269,7 +273,7 @@ ruff check .    # Verifies lint & import formatting
 pytest          # Runs 18 unit & integration tests (optimizer math, ETL, routing, caching, API)
 ```
 
-### Postman & Loom Demo Workflow (≤ 5 Minutes)
+### Postman Demo Workflow (≤ 5 Minutes)
 
 - **Recorded Demo Video**: [https://www.loom.com/share/51cc9cc05c644e97a7d6289582b0f1a2](https://www.loom.com/share/51cc9cc05c644e97a7d6289582b0f1a2)
 

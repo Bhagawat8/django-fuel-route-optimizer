@@ -1,29 +1,13 @@
-Assignment:
+Fuel Route Optimizer — Project Specification
 
-Build an API that takes inputs of start and finish location both within the USA
+Objective
+- Build a Django REST API that accepts a start location and a finish location, both within the United States.
+- Return a driving route map along with cost-effective fuel stops selected along the corridor based on fuel_prices_us.csv.
+- Model a vehicle with a maximum range of 500 miles and fuel economy of 10 MPG (50-gallon tank), supporting multi-stop long-distance trips.
+- Return the total money spent on fuel across the trip distance.
 
-Return a map of the route along with optimal location to fuel up along the route -- optimal mostly means cost effective based on fuel prices
-
-Assume the vehicle has a maximum range of 500 miles so multiple fuel ups might need to be displayed on the route
-
-Also return the total money spent on fuel assuming the vehicle achieves 10 miles per gallon
-
-Use the attached file below for a list of fuel prices 
-
-Find a free API yourself for the map and routing
-
-Requirements:
-
-Build the app in latest stable Django
-
-Send your results for this project within 3 days of receiving the exercise
-
-The API should return results quickly, the quicker the better
-
-The API shouldn't need to call the free map/routing API you found too much. One call to the map/route API is ideal, two or three is acceptable
-
-Make a Loom where you use Postman or similar API platform to demonstrate the API working while also giving a quick overview of your code (5 minutes max)
-
-Share the Github code with us
-
-After completing, please attach the Github code and a Loom video in the question in this message.
+Engineering Goals
+- Use the latest stable Django and Django REST Framework.
+- Return API responses quickly by pre-geocoding stations offline, caching routes, and using vectorized spatial filtering.
+- Minimize calls to external free map/routing APIs (1 routing call per uncached route, 0 calls on cache hits).
+- Provide OpenAPI/Swagger documentation, a Postman collection, an interactive Leaflet route preview map, Docker packaging, automated tests, and CI verification.

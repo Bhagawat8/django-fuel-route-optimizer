@@ -163,7 +163,7 @@ FUEL_ROUTER = {
         "GEOCODER_USER_AGENT", "FuelRouteOptimizer/1.0"
     ),
     "REQUEST_TIMEOUT_SECONDS": float(os.getenv("REQUEST_TIMEOUT_SECONDS", "10")),
-    "FUEL_CSV_PATH": BASE_DIR / "fuel-prices-for-be-assessment.csv",
+    "FUEL_CSV_PATH": BASE_DIR / "fuel_prices_us.csv",
     "GEOCODE_CACHE_PATH": BASE_DIR / "data" / "city_state_geocodes.json",
 }
 

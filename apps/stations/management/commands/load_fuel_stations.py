@@ -1,4 +1,4 @@
-"""Management command to ingest fuel-prices-for-be-assessment.csv and US places."""
+"""Management command to ingest fuel_prices_us.csv and US places."""
 
 from __future__ import annotations
 

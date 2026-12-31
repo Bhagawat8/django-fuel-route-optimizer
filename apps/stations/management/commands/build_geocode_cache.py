@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import time
 import zipfile
 from pathlib import Path
@@ -21,6 +22,8 @@ from apps.stations.geocoding_utils import (
     normalize_city_key,
     normalize_text,
 )
+
+logger = logging.getLogger(__name__)
 
 GEONAMES_ZIP_URLS = (
     ("US", "https://download.geonames.org/export/zip/US.zip"),
@@ -190,8 +193,8 @@ class Command(BaseCommand):
                             "lng": round(picked[1], 6),
                             "source": "photon",
                         }
-            except requests.RequestException:
-                pass
+            except requests.RequestException as exc:
+                logger.debug("Photon lookup failed for %r: %s", query, exc)
 
             if idx % 25 == 0:
                 out_path.write_text(json.dumps(dict(sorted(result.items())), indent=2), encoding="utf-8")

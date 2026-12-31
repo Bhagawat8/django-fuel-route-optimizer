@@ -10,4 +10,6 @@ db.sqlite3
 staticfiles/
 postman/.postman/
 postman/postman/
-postman/SpotterAI Fuel Route Optimizer (Django)/
+postman/*/
+*.mp4
+*_script.txt

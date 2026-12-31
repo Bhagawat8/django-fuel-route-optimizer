@@ -27,6 +27,6 @@ htmlcov/
 Thumbs.db
 postman/.postman/
 postman/postman/
-postman/SpotterAI Fuel Route Optimizer (Django)/
-loom_presentation_script.txt
-video1176265594.mp4
+postman/*/
+*_script.txt
+*.mp4
